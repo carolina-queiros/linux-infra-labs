@@ -1,3 +1,4 @@
-# Entrada para montagem automatica no /etc/fstab do Controlador de Dominio
-# A opcao _netdev instrui o sistema a aguardar que a rede esteja ativa antes de montar no arranque
-192.168.100.2:/mnt/storage  /mnt/backup  nfs  defaults,_netdev,nosuid  0  0
+# /etc/fstab on the domain controller
+# _netdev waits for the network before mounting; nofail lets the box boot even
+# if the storage server is down
+192.168.100.2:/mnt/storage  /mnt/backup  nfs4  defaults,_netdev,nofail,nosuid  0  0
