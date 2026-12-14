@@ -1,50 +1,76 @@
-#!/bin/bash
-# Configuracao do Array RAID 6 (mdadm) + LVM2
-# Os 6 discos iniciais de 100MB sao identificados como /dev/sdb a /dev/sdg
-# Os 2 discos adicionais de 200MB sao /dev/sdh e /dev/sdi
+#!/usr/bin/env bash
+# RAID 6 (mdadm) with 2 hot spares + LVM2 (linear, mirrored and striped LVs)
+#
+# usage: sudo ./setup_raid6_lvm.sh <6 x ~100MB disks> <2 x ~200MB disks>
+#   e.g. sudo ./setup_raid6_lvm.sh /dev/sd{b,c,d,e,f,g} /dev/sdh /dev/sdi
+#
+# THIS WIPES EVERY DISK YOU PASS IN. It refuses to run if any of them already
+# has a partition table, a filesystem or RAID/LVM metadata.
+set -euo pipefail
 
-set -e
+if [ "$(id -u)" -ne 0 ]; then
+    echo "[!] run as root (sudo)" >&2
+    exit 1
+fi
+if [ "$#" -ne 8 ]; then
+    echo "usage: $0 <6 raid disks> <2 extra disks>" >&2
+    exit 1
+fi
 
-# a) Criacao do Array RAID 6 (4 ativos e 2 hot-spare)
-mdadm --create /dev/md0 --level=6 --raid-devices=4 --spare-devices=2 /dev/sdb /dev/sdc /dev/sdd /dev/sde /dev/sdf /dev/sdg
+RAID_DISKS=("${@:1:6}")
+EXTRA1="$7"
+EXTRA2="$8"
 
-# b) Confirmacao do Layout
+for d in "$@"; do
+    if [ ! -b "$d" ]; then
+        echo "[!] $d is not a block device" >&2
+        exit 1
+    fi
+    if [ -n "$(wipefs -n "$d" 2>/dev/null | tail -n +2)" ]; then
+        echo "[!] $d is not empty (wipefs found signatures), refusing to touch it" >&2
+        exit 1
+    fi
+done
+
+echo '[*] a) RAID 6 with 4 active disks and 2 hot spares'
+mdadm --create /dev/md0 --run --level=6 --raid-devices=4 --spare-devices=2 "${RAID_DISKS[@]}"
+
+echo '[*] b) waiting for the initial resync, then the layout'
+mdadm --wait /dev/md0 || true
 mdadm --detail /dev/md0
 cat /proc/mdstat
 
-# d) Criacao de Volumes Fisicos (PV)
-pvcreate /dev/md0
-pvcreate /dev/sdh /dev/sdi
+echo '[*] c) physical volumes'
+pvcreate /dev/md0 "$EXTRA1" "$EXTRA2"
 
-# e) Criacao do Grupo de Volumes (VG)
-vgcreate vg0 /dev/md0 /dev/sdh
+echo '[*] d) volume group vg0 on md0 and the first extra disk'
+vgcreate vg0 /dev/md0 "$EXTRA1"
 
-# f) Criacao de LV Linear com Informacao do VG
-lvcreate -L 200M -n lv0 vg0
-vgdisplay vg0
-
-# g) Formatacao e Montagem Permanente
-mkfs.ext4 /dev/vg0/lv0
+echo '[*] e) linear LV lv0, 200M, ext4'
+lvcreate -y -L 200M -n lv0 vg0
+mkfs.ext4 -q /dev/vg0/lv0
 mkdir -p /mnt/vg0-lv0
 mount /dev/vg0/lv0 /mnt/vg0-lv0
-# Adicionar ao /etc/fstab:
-# /dev/mapper/vg0-lv0 /mnt/vg0-lv0 ext4 defaults 0 2
+# for a permanent mount, add to /etc/fstab:
+#   /dev/mapper/vg0-lv0  /mnt/vg0-lv0  ext4  defaults,nofail  0  2
 
-# h) Adicao do Segundo Disco ao VG
-vgextend vg0 /dev/sdi
-vgdisplay vg0
+echo '[*] f) second extra disk into vg0'
+vgextend vg0 "$EXTRA2"
 
-# i) Criacao de LV Espelhado (Mirrored - consome 2x52MB)
-lvcreate -m 1 -L 52M -n lv1 vg0
-vgdisplay vg0
+echo '[*] g) mirrored LV lv1, 52M with one mirror (uses 2 x 52M)'
+lvcreate -y -m 1 -L 52M -n lv1 vg0
 
-# j) Criacao de LV Segmentado (Striped - 2 stripes)
-lvcreate -i 2 -L 190M -n lv2 vg0
+echo '[*] h) striped LV lv2, 190M over 2 stripes'
+lvcreate -y -i 2 -L 190M -n lv2 vg0
 
-# k) Aumento de tamanho e Filesystem (+60MB)
+echo '[*] i) growing lv0 by 60M while mounted'
 lvextend -L +60M --resizefs /dev/vg0/lv0
+df -h /mnt/vg0-lv0
 
-# Mapeamento de Physical Extents (PE)
-pvdisplay -m /dev/md0
-pvdisplay -m /dev/sdh
-pvdisplay -m /dev/sdi
+echo '[*] j) where each LV ended up (physical extents)'
+pvdisplay -m /dev/md0 "$EXTRA1" "$EXTRA2"
+lvs -a -o lv_name,lv_size,segtype,devices vg0
+
+echo '[+] done. To simulate a disk failure and watch a spare take over:'
+echo "    mdadm /dev/md0 --fail ${RAID_DISKS[0]} && mdadm /dev/md0 --remove ${RAID_DISKS[0]}"
+echo '    watch cat /proc/mdstat'
