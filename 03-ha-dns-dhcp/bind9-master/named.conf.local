@@ -1,21 +1,23 @@
-// /etc/bind/named.conf.local - Servidor Mestre (dns1 - 192.168.64.200)
+// /etc/bind/named.conf.local on dns1 (192.168.64.200), primary server
 
-key "ddns-key" {
-    algorithm hmac-sha256;
-    secret "c2hhcmVkLXNlY3JldC10c2lnLWtleS1mb3ItZGRucw==";
-};
+// The TSIG key is NOT kept in this repo. Generate one on dns1 with
+//   tsig-keygen -a hmac-sha256 ddns-key > /etc/bind/ddns.key
+// and copy the same file to the DHCP servers (/etc/dhcp/ddns.key, root-only).
+include "/etc/bind/ddns.key";
 
+// Zones that get dynamic updates live in /var/lib/bind: named can't write to
+// /etc/bind (and AppArmor blocks it), so the .jnl journal for DDNS would fail.
 zone "linux.local" {
-    type master;
-    file "/etc/bind/db.linux.local";
+    type primary;
+    file "/var/lib/bind/db.linux.local";
     allow-transfer { 192.168.64.201; };
     also-notify { 192.168.64.201; };
     allow-update { key "ddns-key"; };
 };
 
 zone "64.168.192.in-addr.arpa" {
-    type master;
-    file "/etc/bind/db.64";
+    type primary;
+    file "/var/lib/bind/db.64";
     allow-transfer { 192.168.64.201; };
     also-notify { 192.168.64.201; };
     allow-update { key "ddns-key"; };

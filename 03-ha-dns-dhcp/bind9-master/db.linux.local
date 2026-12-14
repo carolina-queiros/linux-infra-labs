@@ -6,7 +6,7 @@ $TTL 604800
             2419200     ; Expire
             604800 )    ; Negative Cache TTL
 
-; Servidores de Nomes e Registos de Endereco
+; name servers and hosts
 @           IN  NS      dns1.linux.local.
 @           IN  NS      dns2.linux.local.
 

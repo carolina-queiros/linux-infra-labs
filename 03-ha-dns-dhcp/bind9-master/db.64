@@ -6,7 +6,7 @@ $TTL 604800
             2419200     ; Expire
             604800 )    ; Negative Cache TTL
 
-; Mapeamentos Inversos (IP para Nome)
+; reverse records (IP to name)
 @           IN  NS      dns1.linux.local.
 @           IN  NS      dns2.linux.local.
 
