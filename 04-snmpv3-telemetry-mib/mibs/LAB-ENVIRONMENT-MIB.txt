@@ -3,14 +3,24 @@ LAB-ENVIRONMENT-MIB DEFINITIONS ::= BEGIN
 IMPORTS
     MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE, Integer32, Gauge32,
     TimeTicks, enterprises
-    FROM SNMPv2-SMI;
+        FROM SNMPv2-SMI
+    MODULE-COMPLIANCE, OBJECT-GROUP, NOTIFICATION-GROUP
+        FROM SNMPv2-CONF;
 
 labEnvironment MODULE-IDENTITY
     LAST-UPDATED "202512270000Z"
     ORGANIZATION "Network Management Team"
     CONTACT-INFO "email: admin@linux.local"
-    DESCRIPTION  "MIB module for Distributed Environmental Monitoring System."
+    DESCRIPTION  "MIB module for Distributed Environmental Monitoring System.
+                  Lab use only: 9999 is not a Private Enterprise Number
+                  assigned to me, a real MIB needs its own PEN from IANA."
+    REVISION     "202512270000Z"
+    DESCRIPTION  "First version."
     ::= { enterprises 9999 }
+
+labNotifications OBJECT IDENTIFIER ::= { labEnvironment 0 }
+labObjects       OBJECT IDENTIFIER ::= { labEnvironment 1 }
+labConformance   OBJECT IDENTIFIER ::= { labEnvironment 2 }
 
 -- Scalar Object for System Status
 systemStatus OBJECT-TYPE
@@ -22,7 +32,7 @@ systemStatus OBJECT-TYPE
     MAX-ACCESS read-only
     STATUS     current
     DESCRIPTION "Overall system status based on sensor values."
-    ::= { labEnvironment 1 }
+    ::= { labObjects 1 }
 
 -- Sensor Table
 sensorTable OBJECT-TYPE
@@ -30,7 +40,7 @@ sensorTable OBJECT-TYPE
     MAX-ACCESS not-accessible
     STATUS     current
     DESCRIPTION "A table consisting of sensor nodes."
-    ::= { labEnvironment 2 }
+    ::= { labObjects 2 }
 
 sensorEntry OBJECT-TYPE
     SYNTAX     SensorEntry
@@ -70,8 +80,8 @@ humidity OBJECT-TYPE
     ::= { sensorEntry 3 }
 
 batteryLevel OBJECT-TYPE
-    SYNTAX     Gauge32
-    UNITS      "percentage"
+    SYNTAX     Gauge32 (0..100)
+    UNITS      "percent"
     MAX-ACCESS read-only
     STATUS     current
     DESCRIPTION "Current battery level of the sensor."
@@ -85,10 +95,36 @@ lastContact OBJECT-TYPE
     ::= { sensorEntry 5 }
 
 -- Notifications
+-- nodeID is the table index (not-accessible), so it can't be listed in
+-- OBJECTS: the node is identified by the instance of batteryLevel instead.
 batteryLowNotification NOTIFICATION-TYPE
-    OBJECTS     { nodeID, batteryLevel }
+    OBJECTS     { batteryLevel, lastContact }
     STATUS      current
-    DESCRIPTION "Notification sent when battery level drops below 10%."
-    ::= { labEnvironment 3 }
+    DESCRIPTION "Sent when a node's battery level drops below 10%."
+    ::= { labNotifications 1 }
+
+-- Conformance
+
+labGroups      OBJECT IDENTIFIER ::= { labConformance 1 }
+labCompliances OBJECT IDENTIFIER ::= { labConformance 2 }
+
+labObjectGroup OBJECT-GROUP
+    OBJECTS     { systemStatus, temperature, humidity, batteryLevel, lastContact }
+    STATUS      current
+    DESCRIPTION "Status and sensor readings."
+    ::= { labGroups 1 }
+
+labNotificationGroup NOTIFICATION-GROUP
+    NOTIFICATIONS { batteryLowNotification }
+    STATUS      current
+    DESCRIPTION "Notifications sent by the agent."
+    ::= { labGroups 2 }
+
+labCompliance MODULE-COMPLIANCE
+    STATUS      current
+    DESCRIPTION "An agent implementing this MIB."
+    MODULE
+        MANDATORY-GROUPS { labObjectGroup, labNotificationGroup }
+    ::= { labCompliances 1 }
 
 END
