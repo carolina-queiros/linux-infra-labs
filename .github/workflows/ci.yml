@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck bind9 bind9-utils isc-dhcp-server smitools snmp-mibs-downloader
+
+      - name: shellcheck
+        run: shellcheck 02-storage-raid-lvm-zfs/scripts/*.sh 05-sme-network-integration/scripts/*.sh
+
+      - name: python syntax
+        run: python3 -m py_compile 04-snmpv3-telemetry-mib/scripts/monitor.py
+
+      # the key isn't in the repo, so make a throwaway one where the configs include it
+      - name: bind and dhcp configs
+        run: |
+          sudo sh -c 'tsig-keygen -a hmac-sha256 ddns-key > /etc/bind/ddns.key'
+          sudo cp /etc/bind/ddns.key /etc/dhcp/ddns.key
+          named-checkconf 03-ha-dns-dhcp/bind9-master/named.conf.local
+          named-checkconf 03-ha-dns-dhcp/bind9-slave/named.conf.local
+          named-checkzone linux.local 03-ha-dns-dhcp/bind9-master/db.linux.local
+          named-checkzone 64.168.192.in-addr.arpa 03-ha-dns-dhcp/bind9-master/db.64
+          sudo dhcpd -t -cf 03-ha-dns-dhcp/dhcp/dhcpd.conf
+
+      # smilint exits 0 even with errors, so fail on any output
+      - name: MIB lint
+        run: |
+          out="$(smilint -l 6 04-snmpv3-telemetry-mib/mibs/LAB-ENVIRONMENT-MIB.txt 2>&1)"
+          echo "$out"
+          test -z "$out"
