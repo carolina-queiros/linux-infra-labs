@@ -1,7 +1,5 @@
 # /etc/ssh/sshd_config - Lab Baseline Configuration
 
-Include /etc/ssh/sshd_config.d/*.conf
-
 Port 22
 AddressFamily any
 ListenAddress 0.0.0.0
@@ -34,3 +32,8 @@ X11Forwarding no
 PrintMotd no
 AcceptEnv LANG LC_*
 Subsystem sftp /usr/lib/openssh/sftp-server
+
+# sshd keeps the first value it reads for each option, so the drop-in folder
+# goes last: Debian cloud images ship sshd_config.d/50-cloud-init.conf with
+# "PasswordAuthentication yes", which would win if it was included at the top.
+Include /etc/ssh/sshd_config.d/*.conf
