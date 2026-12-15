@@ -30,7 +30,9 @@ jobs:
           named-checkconf 03-ha-dns-dhcp/bind9-slave/named.conf.local
           named-checkzone linux.local 03-ha-dns-dhcp/bind9-master/db.linux.local
           named-checkzone 64.168.192.in-addr.arpa 03-ha-dns-dhcp/bind9-master/db.64
-          sudo dhcpd -t -cf 03-ha-dns-dhcp/dhcp/dhcpd.conf
+          # apparmor only lets dhcpd read from /etc/dhcp, so test a copy there
+          sudo cp 03-ha-dns-dhcp/dhcp/dhcpd.conf /etc/dhcp/dhcpd-ci.conf
+          sudo dhcpd -t -cf /etc/dhcp/dhcpd-ci.conf
 
       # smilint exits 0 even with errors, so fail on any output
       - name: MIB lint
